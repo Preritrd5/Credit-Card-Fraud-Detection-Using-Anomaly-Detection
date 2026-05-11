@@ -6,3 +6,4 @@ matplotlib
 seaborn
 plotly
 joblib
+streamlit-option-menu

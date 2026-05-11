@@ -11,12 +11,11 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import confusion_matrix, classification_report
 from sklearn.ensemble import IsolationForest
 from sklearn.svm import OneClassSVM
+from streamlit_option_menu import option_menu
 
-# Configure Pandas settings
-pd.set_option("styler.render.max_elements", 4000000)
+pd.set_option("styler.render.max_elements", 100000)
 pd.set_option('display.max_columns', None)
 
-# Page configuration
 st.set_page_config(
     page_title="Credit Card Fraud Detection",
     page_icon="💳",
@@ -24,40 +23,86 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Add custom CSS
 st.markdown("""
 <style>
-    .main {padding: 2rem;}
-    .stButton > button {width: 100%;}
-    .reportview-container {background: #fafafa;}
-    .sidebar .sidebar-content {background: #ffffff;}
-    .Widget>label {font-size: 16px;}
-    .st-emotion-cache-1y4p8pa {padding: 2rem;}
+    /* Clean text for main title */
+    .stApp > header {background-color: transparent;}
+    h1 {
+        color: #2E86AB;
+        font-weight: 800;
+        margin-bottom: 0px;
+    }
+    
+    /* Global Background and Fonts */
+    .stApp {
+        background-color: #FFFFFF;
+        font-family: 'Inter', sans-serif;
+    }
+    
+    /* Card-like metrics */
+    div[data-testid="stMetricValue"] {
+        font-size: 2.2rem;
+        color: #2E86AB;
+        background-color: #F8F9FA;
+        padding: 1rem;
+        border-radius: 12px;
+        text-align: center;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        border: 1px solid #E9ECEF;
+    }
+    div[data-testid="stMetricLabel"] {
+        text-align: center;
+        font-size: 1rem;
+        font-weight: 600;
+        color: #495057;
+        margin-bottom: 5px;
+    }
+    
+    /* Better buttons */
+    .stButton > button {
+        border-radius: 8px;
+        font-weight: 600;
+        transition: all 0.3s ease;
+    }
+    
+    /* Styling expanders and containers */
+    .streamlit-expanderHeader {
+        background-color: #F0F2F6;
+        border-radius: 8px;
+        color: #31333F;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# Title and Introduction
 st.title("🔍 Credit Card Fraud Detection")
 st.markdown("""
 This application demonstrates an end-to-end machine learning pipeline for detecting credit card fraud using anomaly detection techniques.
 The project uses advanced algorithms like Isolation Forest and One-Class SVM to identify potentially fraudulent transactions.
 """)
 
-# Sidebar
+pipeline_step = option_menu(
+    menu_title=None,
+    options=[
+        "1. Preprocessing", 
+        "2. EDA",
+        "3. Training",
+        "4. Evaluation",
+        "5. Prediction"
+    ],
+    icons=["cloud-upload", "bar-chart", "robot", "graph-up", "bullseye"],
+    menu_icon="cast",
+    default_index=0,
+    orientation="horizontal",
+    styles={
+        "container": {"padding": "5px", "background-color": "#F0F2F6", "border-radius": "10px", "margin-top": "10px", "margin-bottom": "20px"},
+        "icon": {"color": "#2E86AB", "font-size": "18px"},
+        "nav-link": {"font-size": "14px", "text-align": "center", "margin": "0px", "--hover-color": "#E2E6EA", "color": "#495057", "padding": "10px"},
+        "nav-link-selected": {"background-color": "#2E86AB", "color": "white", "font-weight": "bold"},
+    }
+)
+
 with st.sidebar:
-    st.header("📋 Pipeline Steps")
-    pipeline_step = st.radio(
-        "Select Step",
-        ["1. Data Upload & Preprocessing", 
-         "2. Exploratory Data Analysis",
-         "3. Model Training",
-         "4. Model Evaluation",
-         "5. Real-time Prediction"]
-    )
-    
-    st.markdown("---")
-    
-    # Model Settings
+    st.image("https://cdn-icons-png.flaticon.com/512/3790/3790076.png", width=80)
     st.header("⚙️ Model Settings")
     model_choice = st.selectbox(
         "Select Model",
@@ -71,14 +116,36 @@ with st.sidebar:
         nu = st.slider("Nu Parameter", 0.01, 0.1, 0.01)
         kernel = st.selectbox("Kernel", ["rbf", "linear", "poly"])
 
-# Main Content
-if pipeline_step == "1. Data Upload & Preprocessing":
+if pipeline_step == "1. Preprocessing":
     st.header("📥 Data Upload & Preprocessing")
     
-    uploaded_file = st.file_uploader("Upload CSV file", type="csv")
+    @st.cache_data
+    def load_data(file_path_or_buffer):
+        return pd.read_csv(file_path_or_buffer)
+
+    st.info("💡 You can upload your own dataset or use the default Kaggle Credit Card dataset.")
     
+    use_default = st.button("🚀 Load Default Dataset", type="primary", use_container_width=True)
+    st.markdown("---")
+    uploaded_file = st.file_uploader("Or Upload your CSV file", type="csv")
+    
+    if use_default:
+        st.session_state['use_default'] = True
+
+    if uploaded_file is not None:
+        st.session_state['use_default'] = False
+        
+    df = None
     if uploaded_file:
-        df = pd.read_csv(uploaded_file)
+        df = load_data(uploaded_file)
+    elif st.session_state.get('use_default', False):
+        try:
+            df = load_data("02_Data/creditcard.csv")
+            st.success("Loaded default dataset successfully!")
+        except Exception as e:
+            st.error(f"Could not load default dataset: {e}")
+
+    if df is not None:
         
         st.subheader("Preprocessing Options")
         col1, col2 = st.columns(2)
@@ -94,47 +161,78 @@ if pipeline_step == "1. Data Upload & Preprocessing":
                 "Handle Missing Values",
                 ["Median", "Mean", "Drop", "None"]
             )
+            
+        @st.cache_data
+        def convert_df(df):
+            return df.to_csv(index=False).encode('utf-8')
         
-        if st.button("Apply Preprocessing"):
+        if st.button("Apply Preprocessing", type="primary"):
             with st.spinner("Preprocessing data..."):
-                # Handle missing values
+            
                 if handle_missing != "None":
                     if handle_missing == "Drop":
                         df = df.dropna()
                     elif handle_missing == "Median":
-                        df = df.fillna(df.median())
+                        num_cols = df.select_dtypes(include=[np.number]).columns
+                        df[num_cols] = df[num_cols].fillna(df[num_cols].median())
                     else:
-                        df = df.fillna(df.mean())
+                        num_cols = df.select_dtypes(include=[np.number]).columns
+                        df[num_cols] = df[num_cols].fillna(df[num_cols].mean())
                 
                 # Apply scaling
                 if scaling_method != "None":
-                    numeric_cols = df.select_dtypes(include=[np.number]).columns
+                    feature_cols = df.columns.drop('Class') if 'Class' in df.columns else df.columns
+                    numeric_cols = df[feature_cols].select_dtypes(include=[np.number]).columns
                     if scaling_method == "RobustScaler":
                         scaler = RobustScaler()
                     else:
                         scaler = StandardScaler()
                     df[numeric_cols] = scaler.fit_transform(df[numeric_cols])
+                    st.session_state['scaler'] = scaler
+                    st.session_state['scaled_cols'] = numeric_cols
+                else:
+                    if 'scaler' in st.session_state:
+                        del st.session_state['scaler']
+                    if 'scaled_cols' in st.session_state:
+                        del st.session_state['scaled_cols']
                 
                 st.session_state['preprocessed_data'] = df
-                st.success("✅ Preprocessing complete!")
+                st.session_state['preprocessing_done'] = True
                 
-                st.subheader("Preprocessed Data Preview")
-                st.dataframe(df.head())
-                
-                st.download_button(
-                    "Download Preprocessed Data",
-                    df.to_csv(index=False).encode('utf-8'),
-                    "preprocessed_data.csv",
-                    "text/csv"
-                )
+        if st.session_state.get('preprocessing_done', False) and 'preprocessed_data' in st.session_state:
+            st.success("✅ Preprocessing complete!")
+            
+            st.subheader("Preprocessed Data Preview")
+            try:
+                st.dataframe(st.session_state['preprocessed_data'].head())
+            except Exception:
+                st.dataframe(st.session_state['preprocessed_data'].head().astype(str))
+            
+            csv = convert_df(st.session_state['preprocessed_data'])
+            st.download_button(
+                "Download Preprocessed Data",
+                csv,
+                "preprocessed_data.csv",
+                "text/csv",
+                type="primary"
+            )
 
-elif pipeline_step == "2. Exploratory Data Analysis":
+elif pipeline_step == "2. EDA":
     st.header("📊 Exploratory Data Analysis")
     
     if 'preprocessed_data' not in st.session_state:
         st.warning("⚠️ Please upload and preprocess data first!")
     else:
         df = st.session_state['preprocessed_data']
+        
+        # Optimization: Sample data for visualization if it's too large
+        # This prevents WebSocketClosedError and browser lag
+        if len(df) > 50000:
+            st.info(f"💡 Large dataset detected ({len(df):,} rows). Sampling 50,000 points for visualization to ensure stability.")
+            plot_df = df.sample(50000, random_state=42)
+        else:
+            plot_df = df
+
         
         # Data Overview with enhanced metrics
         st.subheader("📈 Data Overview")
@@ -146,7 +244,7 @@ elif pipeline_step == "2. Exploratory Data Analysis":
         with col3:
             st.metric("Missing Values", f"{df.isnull().sum().sum():,}")
         with col4:
-            if 'Class' in df.columns:
+            if 'Class' in df.columns and pd.api.types.is_numeric_dtype(df['Class']):
                 fraud_percentage = (df['Class'].sum() / len(df)) * 100
                 st.metric("Fraud Percentage", f"{fraud_percentage:.2f}%")
         
@@ -155,7 +253,10 @@ elif pipeline_step == "2. Exploratory Data Analysis":
         col1, col2 = st.columns(2)
         with col1:
             st.write("Descriptive Statistics")
-            st.dataframe(df.describe())
+            try:
+                st.dataframe(df.describe())
+            except Exception:
+                st.dataframe(df.describe().astype(str))
         with col2:
             if 'Class' in df.columns:
                 st.write("Class Distribution")
@@ -164,7 +265,7 @@ elif pipeline_step == "2. Exploratory Data Analysis":
                            names=['Normal', 'Fraud'],
                            title="Transaction Distribution",
                            color_discrete_sequence=['#00CC96', '#EF553B'])
-                st.plotly_chart(fig)
+                st.plotly_chart(fig, use_container_width=True)
         
         # Feature Analysis
         st.subheader("🔍 Feature Analysis")
@@ -177,30 +278,29 @@ elif pipeline_step == "2. Exploratory Data Analysis":
             if 'Class' in df.columns:
                 show_by_class = st.checkbox("Show Distribution by Class", value=True)
         
-        # Distribution Analysis
         st.write("#### Distribution Analysis")
         col1, col2 = st.columns(2)
         with col1:
-            if show_by_class and 'Class' in df.columns:
-                fig = px.histogram(df, x=feature, color='Class',
-                                 title=f"Distribution of {feature} by Class",
+            if show_by_class and 'Class' in plot_df.columns:
+                fig = px.histogram(plot_df, x=feature, color='Class',
+                                 title=f"Distribution of {feature} by Class (Sampled)",
                                  color_discrete_map={0: '#00CC96', 1: '#EF553B'},
                                  marginal="box")
             else:
-                fig = px.histogram(df, x=feature,
-                                 title=f"Distribution of {feature}",
+                fig = px.histogram(plot_df, x=feature,
+                                 title=f"Distribution of {feature} (Sampled)",
                                  marginal="box")
             fig.update_layout(bargap=0.1)
-            st.plotly_chart(fig)
+            st.plotly_chart(fig, use_container_width=True)
         
         with col2:
-            fig = px.box(df, y=feature,
-                        title=f"Box Plot of {feature}")
-            if show_by_class and 'Class' in df.columns:
-                fig = px.box(df, y=feature, color='Class',
-                           title=f"Box Plot of {feature} by Class",
+            fig = px.box(plot_df, y=feature,
+                        title=f"Box Plot of {feature} (Sampled)")
+            if show_by_class and 'Class' in plot_df.columns:
+                fig = px.box(plot_df, y=feature, color='Class',
+                           title=f"Box Plot of {feature} by Class (Sampled)",
                            color_discrete_map={0: '#00CC96', 1: '#EF553B'})
-            st.plotly_chart(fig)
+            st.plotly_chart(fig, use_container_width=True)
         
         # Feature Statistics
         st.write("#### Feature Statistics")
@@ -252,7 +352,7 @@ elif pipeline_step == "2. Exploratory Data Analysis":
             aspect="auto"
         )
         fig.update_layout(height=800)
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, use_container_width=True)
         
         # Time Series Analysis if timestamp is available
         if any(df.columns.str.contains('time', case=False)) or any(df.columns.str.contains('date', case=False)):
@@ -261,10 +361,11 @@ elif pipeline_step == "2. Exploratory Data Analysis":
             time_col = st.selectbox("Select Time Column", time_cols)
             
             try:
-                df[time_col] = pd.to_datetime(df[time_col])
-                df_time = df.set_index(time_col)
+                df_time = df.copy()
+                df_time[time_col] = pd.to_datetime(df_time[time_col], errors='coerce')
+                df_time = df_time.dropna(subset=[time_col]).set_index(time_col)
                 
-                if 'Class' in df.columns:
+                if 'Class' in df_time.columns and pd.api.types.is_numeric_dtype(df_time['Class']):
                     daily_fraud = df_time[df_time['Class'] == 1].resample('D').size()
                     daily_normal = df_time[df_time['Class'] == 0].resample('D').size()
                     
@@ -276,11 +377,11 @@ elif pipeline_step == "2. Exploratory Data Analysis":
                     fig.update_layout(title="Daily Transaction Patterns",
                                     xaxis_title="Date",
                                     yaxis_title="Number of Transactions")
-                    st.plotly_chart(fig)
+                    st.plotly_chart(fig, use_container_width=True)
             except:
                 st.warning("⚠️ Could not parse time column for analysis")
 
-elif pipeline_step == "3. Model Training":
+elif pipeline_step == "3. Training":
     st.header("🤖 Model Training")
     
     if 'preprocessed_data' not in st.session_state:
@@ -292,7 +393,7 @@ elif pipeline_step == "3. Model Training":
         st.subheader("Training Settings")
         test_size = st.slider("Test Set Size", 0.1, 0.4, 0.2)
         
-        if st.button("Train Model"):
+        if st.button("Train Model", type="primary"):
             with st.spinner("Training model..."):
                 # Prepare data
                 X = df.drop('Class', axis=1) if 'Class' in df.columns else df
@@ -318,10 +419,26 @@ elif pipeline_step == "3. Model Training":
                 # Save model and data
                 st.session_state['model'] = model
                 st.session_state['X_test'] = X_test
-                
-                st.success("✅ Model training complete!")
+                st.session_state['model_trained'] = True
 
-elif pipeline_step == "4. Model Evaluation":
+        if st.session_state.get('model_trained', False):
+            st.success("✅ Model training complete!")
+
+        if 'model' in st.session_state:
+            import io
+            
+            buffer = io.BytesIO()
+            joblib.dump(st.session_state['model'], buffer)
+            
+            st.download_button(
+                label="💾 Download Trained Model",
+                data=buffer.getvalue(),
+                file_name="trained_model.joblib",
+                mime="application/octet-stream",
+                type="primary"
+            )
+
+elif pipeline_step == "4. Evaluation":
     st.header("📈 Model Evaluation")
     
     if 'model' not in st.session_state or 'X_test' not in st.session_state:
@@ -371,13 +488,16 @@ elif pipeline_step == "4. Model Evaluation":
                 height=500
             )
             
-            st.plotly_chart(fig)
+            st.plotly_chart(fig, use_container_width=True)
             
             # Classification report
             st.subheader("Classification Report")
             report = classification_report(y_test, predictions, output_dict=True)
             report_df = pd.DataFrame(report).transpose()
-            st.dataframe(report_df)
+            try:
+                st.dataframe(report_df)
+            except Exception:
+                st.dataframe(report_df.astype(str))
             
             # Additional metrics
             st.subheader("Additional Metrics")
@@ -418,7 +538,7 @@ elif pipeline_step == "4. Model Evaluation":
             bargap=0.1
         )
         
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, use_container_width=True)
         
         # Add threshold analysis
         st.subheader("Threshold Analysis")
@@ -456,15 +576,50 @@ else:  # Real-time Prediction
         
         # Create input form based on features
         if 'preprocessed_data' in st.session_state:
-            features = st.session_state['preprocessed_data'].drop('Class', axis=1).columns if 'Class' in st.session_state['preprocessed_data'].columns else st.session_state['preprocessed_data'].columns
+            df = st.session_state['preprocessed_data']
+            features = df.drop('Class', axis=1).columns if 'Class' in df.columns else df.columns
             
-            input_data = {}
-            for feature in features:
-                input_data[feature] = st.number_input(f"Enter {feature}", value=0.0)
+            col1, col2 = st.columns(2)
+            with col1:
+                auto_fill_normal = st.button("🎲 Auto-Fill Normal Transaction")
+            with col2:
+                auto_fill_fraud = st.button("🚨 Auto-Fill Fraud Transaction")
+                
+            if auto_fill_normal and 'X_test' in st.session_state and 'Class' in df.columns:
+                y_test = df.loc[st.session_state['X_test'].index, 'Class']
+                normal_idx = y_test[y_test == 0].index
+                if len(normal_idx) > 0:
+                    sample = st.session_state['X_test'].loc[np.random.choice(normal_idx)].to_dict()
+                    st.session_state['sample_input'] = sample
             
-            if st.button("Predict"):
+            if auto_fill_fraud and 'X_test' in st.session_state and 'Class' in df.columns:
+                y_test = df.loc[st.session_state['X_test'].index, 'Class']
+                fraud_idx = y_test[y_test == 1].index
+                if len(fraud_idx) > 0:
+                    sample = st.session_state['X_test'].loc[np.random.choice(fraud_idx)].to_dict()
+                    st.session_state['sample_input'] = sample
+
+            sample_input = st.session_state.get('sample_input', {})
+            
+            with st.expander("Transaction Feature Values", expanded=True):
+                input_data = {}
+                cols = st.columns(4)
+                for i, feature in enumerate(features):
+                    val = float(sample_input.get(feature, 0.0))
+                    with cols[i % 4]:
+                        input_data[feature] = st.number_input(f"{feature}", value=val, key=f"input_{feature}")
+            
+            if st.button("Predict Fraud Status", type="primary"):
                 # Prepare input data
                 X = pd.DataFrame([input_data])
+                
+                # Apply scaling if it was used during preprocessing
+                if 'scaler' in st.session_state and 'scaled_cols' in st.session_state:
+                    scaler = st.session_state['scaler']
+                    scaled_cols = st.session_state['scaled_cols']
+                    cols_to_scale = [col for col in scaled_cols if col in X.columns]
+                    if cols_to_scale:
+                        X[cols_to_scale] = scaler.transform(X[cols_to_scale])
                 
                 # Make prediction
                 prediction = st.session_state['model'].predict(X)[0]
