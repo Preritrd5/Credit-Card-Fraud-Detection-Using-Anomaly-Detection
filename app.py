@@ -168,7 +168,7 @@ if pipeline_step == "1. Preprocessing":
         
         if st.button("Apply Preprocessing", type="primary"):
             with st.spinner("Preprocessing data..."):
-            
+                df = df.copy()
                 if handle_missing != "None":
                     if handle_missing == "Drop":
                         df = df.dropna()
@@ -178,6 +178,9 @@ if pipeline_step == "1. Preprocessing":
                     else:
                         num_cols = df.select_dtypes(include=[np.number]).columns
                         df[num_cols] = df[num_cols].fillna(df[num_cols].mean())
+                
+                # Save unscaled data for EDA
+                st.session_state['unscaled_data'] = df.copy()
                 
                 # Apply scaling
                 if scaling_method != "None":
@@ -223,7 +226,7 @@ elif pipeline_step == "2. EDA":
     if 'preprocessed_data' not in st.session_state:
         st.warning("⚠️ Please upload and preprocess data first!")
     else:
-        df = st.session_state['preprocessed_data']
+        df = st.session_state.get('unscaled_data', st.session_state['preprocessed_data'])
         
         # Optimization: Sample data for visualization if it's too large
         # This prevents WebSocketClosedError and browser lag
@@ -248,7 +251,6 @@ elif pipeline_step == "2. EDA":
                 fraud_percentage = (df['Class'].sum() / len(df)) * 100
                 st.metric("Fraud Percentage", f"{fraud_percentage:.2f}%")
         
-        # Data Summary Statistics
         st.subheader("📊 Statistical Summary")
         col1, col2 = st.columns(2)
         with col1:
@@ -265,18 +267,20 @@ elif pipeline_step == "2. EDA":
                            names=['Normal', 'Fraud'],
                            title="Transaction Distribution",
                            color_discrete_sequence=['#00CC96', '#EF553B'])
-                st.plotly_chart(fig, use_container_width=True)
+                st.plotly_chart(fig, width='stretch')
+
         
-        # Feature Analysis
+     
         st.subheader("🔍 Feature Analysis")
         
-        # Feature Selection
-        col1, col2 = st.columns(2)
+        numeric_cols_for_analysis = df.select_dtypes(include=[np.number]).columns.tolist()
+        col1, col2, col3 = st.columns(3)
         with col1:
-            feature = st.selectbox("Select Feature for Analysis", df.columns)
+            feature = st.selectbox("Select Feature for Analysis", numeric_cols_for_analysis)
         with col2:
-            if 'Class' in df.columns:
-                show_by_class = st.checkbox("Show Distribution by Class", value=True)
+            show_by_class = st.checkbox("Show Distribution by Class", value=True)
+        with col3:
+            use_log = st.checkbox("Use Logarithmic Scale (Y-axis)", value=False)
         
         st.write("#### Distribution Analysis")
         col1, col2 = st.columns(2)
@@ -285,44 +289,67 @@ elif pipeline_step == "2. EDA":
                 fig = px.histogram(plot_df, x=feature, color='Class',
                                  title=f"Distribution of {feature} by Class (Sampled)",
                                  color_discrete_map={0: '#00CC96', 1: '#EF553B'},
-                                 marginal="box")
+                                 marginal="box",
+                                 log_y=use_log)
             else:
                 fig = px.histogram(plot_df, x=feature,
                                  title=f"Distribution of {feature} (Sampled)",
-                                 marginal="box")
+                                 marginal="box",
+                                 log_y=use_log)
             fig.update_layout(bargap=0.1)
             st.plotly_chart(fig, use_container_width=True)
         
         with col2:
-            fig = px.box(plot_df, y=feature,
-                        title=f"Box Plot of {feature} (Sampled)")
             if show_by_class and 'Class' in plot_df.columns:
-                fig = px.box(plot_df, y=feature, color='Class',
+                plot_df_temp = plot_df.copy()
+                plot_df_temp['Class_Name'] = plot_df_temp['Class'].map({0: 'Normal', 1: 'Fraud'}).astype(str)
+                fig = px.box(plot_df_temp, x='Class_Name', y=feature, color='Class_Name',
                            title=f"Box Plot of {feature} by Class (Sampled)",
-                           color_discrete_map={0: '#00CC96', 1: '#EF553B'})
+                           color_discrete_map={'Normal': '#00CC96', 'Fraud': '#EF553B'},
+                           labels={'Class_Name': 'Transaction Class'},
+                           log_y=use_log)
+            else:
+                plot_df_temp = plot_df.copy()
+                plot_df_temp['Data'] = 'All Transactions'
+                fig = px.box(plot_df_temp, x='Data', y=feature,
+                           title=f"Box Plot of {feature} (Sampled)",
+                           labels={'Data': ''},
+                           log_y=use_log)
             st.plotly_chart(fig, use_container_width=True)
-        
-        # Feature Statistics
+       
         st.write("#### Feature Statistics")
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Mean", f"{df[feature].mean():.2f}")
-            st.metric("Skewness", f"{df[feature].skew():.2f}")
+            if pd.api.types.is_numeric_dtype(df[feature]):
+                mean_val = f"{df[feature].mean():.2f}"
+                skew_val = f"{df[feature].skew():.2f}"
+            else:
+                mean_val = "N/A"
+                skew_val = "N/A"
+            st.metric("Mean", mean_val)
+            st.metric("Skewness", skew_val)
         with col2:
-            st.metric("Median", f"{df[feature].median():.2f}")
-            st.metric("Kurtosis", f"{df[feature].kurtosis():.2f}")
+            if pd.api.types.is_numeric_dtype(df[feature]):
+                median_val = f"{df[feature].median():.2f}"
+                kurt_val = f"{df[feature].kurtosis():.2f}"
+            else:
+                median_val = "N/A"
+                kurt_val = "N/A"
+            st.metric("Median", median_val)
+            st.metric("Kurtosis", kurt_val)
         with col3:
-            st.metric("Std Dev", f"{df[feature].std():.2f}")
+            if pd.api.types.is_numeric_dtype(df[feature]):
+                std_val = f"{df[feature].std():.2f}"
+            else:
+                std_val = "N/A"
+            st.metric("Std Dev", std_val)
             missing_pct = (df[feature].isnull().sum() / len(df)) * 100
             st.metric("Missing Values", f"{missing_pct:.2f}%")
         
-        # Correlation Analysis
         st.subheader("🔗 Correlation Analysis")
         
-        # Correlation Matrix with enhanced visualization
-        corr = df.corr()
+        corr = df.corr(numeric_only=True)
         
-        # Option to filter correlation strength
         col1, col2 = st.columns(2)
         with col1:
             corr_threshold = st.slider("Correlation Strength Threshold", 0.0, 1.0, 0.5)
@@ -354,7 +381,6 @@ elif pipeline_step == "2. EDA":
         fig.update_layout(height=800)
         st.plotly_chart(fig, use_container_width=True)
         
-        # Time Series Analysis if timestamp is available
         if any(df.columns.str.contains('time', case=False)) or any(df.columns.str.contains('date', case=False)):
             st.subheader("📅 Time Series Analysis")
             time_cols = df.columns[df.columns.str.contains('time', case=False) | df.columns.str.contains('date', case=False)]
@@ -377,7 +403,8 @@ elif pipeline_step == "2. EDA":
                     fig.update_layout(title="Daily Transaction Patterns",
                                     xaxis_title="Date",
                                     yaxis_title="Number of Transactions")
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width='stretch')
+
             except:
                 st.warning("⚠️ Could not parse time column for analysis")
 
@@ -392,11 +419,13 @@ elif pipeline_step == "3. Training":
         # Training settings
         st.subheader("Training Settings")
         test_size = st.slider("Test Set Size", 0.1, 0.4, 0.2)
+        max_train_samples = st.slider("Max Training Samples (for One‑Class SVM)", min_value=1000, max_value=50000, value=20000, step=1000)
         
         if st.button("Train Model", type="primary"):
             with st.spinner("Training model..."):
                 # Prepare data
-                X = df.drop('Class', axis=1) if 'Class' in df.columns else df
+                feature_cols = df.columns.drop('Class') if 'Class' in df.columns else df.columns
+                X = df[feature_cols].select_dtypes(include=[np.number])
                 
                 # Split data
                 X_train, X_test = train_test_split(X, test_size=test_size, random_state=42)
@@ -413,6 +442,9 @@ elif pipeline_step == "3. Training":
                         kernel=kernel,
                         nu=nu
                     )
+                # Down‑sample training data for One‑Class SVM to avoid long hangs
+                if model_choice == "One-Class SVM" and len(X_train) > max_train_samples:
+                    X_train = X_train.sample(max_train_samples, random_state=42)
                 
                 model.fit(X_train)
                 
@@ -457,7 +489,7 @@ elif pipeline_step == "4. Evaluation":
             
             # Display confusion matrix
             st.subheader("Confusion Matrix")
-            cm = confusion_matrix(y_test, predictions)
+            cm = confusion_matrix(y_test, predictions, labels=[0, 1])
             
             # Create confusion matrix using go.Figure
             fig = go.Figure(data=go.Heatmap(
@@ -542,18 +574,21 @@ elif pipeline_step == "4. Evaluation":
         
         # Add threshold analysis
         st.subheader("Threshold Analysis")
+        threshold_default = float(scores.mean())
+        if hasattr(model, 'offset_'):
+            threshold_default = model.offset_
         threshold = st.slider(
             "Anomaly Score Threshold",
             float(scores.min()),
             float(scores.max()),
-            float(scores.mean()),
+            threshold_default,
             step=0.01
         )
         
         # Calculate predictions based on threshold
         threshold_predictions = np.where(scores < threshold, 1, 0)
         if 'Class' in st.session_state['preprocessed_data'].columns:
-            threshold_cm = confusion_matrix(y_test, threshold_predictions)
+            threshold_cm = confusion_matrix(y_test, threshold_predictions, labels=[0, 1])
             threshold_accuracy = (threshold_cm[0,0] + threshold_cm[1,1]) / np.sum(threshold_cm)
             threshold_precision = threshold_cm[1,1] / (threshold_cm[1,1] + threshold_cm[0,1]) if (threshold_cm[1,1] + threshold_cm[0,1]) > 0 else 0
             threshold_recall = threshold_cm[1,1] / (threshold_cm[1,1] + threshold_cm[1,0]) if (threshold_cm[1,1] + threshold_cm[1,0]) > 0 else 0
@@ -577,7 +612,8 @@ else:  # Real-time Prediction
         # Create input form based on features
         if 'preprocessed_data' in st.session_state:
             df = st.session_state['preprocessed_data']
-            features = df.drop('Class', axis=1).columns if 'Class' in df.columns else df.columns
+            feature_cols = df.drop('Class', axis=1).columns if 'Class' in df.columns else df.columns
+            features = df[feature_cols].select_dtypes(include=[np.number]).columns
             
             col1, col2 = st.columns(2)
             with col1:
@@ -589,7 +625,17 @@ else:  # Real-time Prediction
                 y_test = df.loc[st.session_state['X_test'].index, 'Class']
                 normal_idx = y_test[y_test == 0].index
                 if len(normal_idx) > 0:
+                    # Pick a random normal sample
                     sample = st.session_state['X_test'].loc[np.random.choice(normal_idx)].to_dict()
+                    # Inverse‑transform to original scale if scaler was applied
+                    if 'scaler' in st.session_state and 'scaled_cols' in st.session_state:
+                        sample_df = pd.DataFrame([sample])
+                        inv = st.session_state['scaler'].inverse_transform(sample_df[st.session_state['scaled_cols']])
+                        sample_df[st.session_state['scaled_cols']] = inv
+                        sample = sample_df.iloc[0].to_dict()
+                    # Update UI state for each feature
+                    for feat, val in sample.items():
+                        st.session_state[f'input_{feat}'] = float(val)
                     st.session_state['sample_input'] = sample
             
             if auto_fill_fraud and 'X_test' in st.session_state and 'Class' in df.columns:
@@ -597,6 +643,13 @@ else:  # Real-time Prediction
                 fraud_idx = y_test[y_test == 1].index
                 if len(fraud_idx) > 0:
                     sample = st.session_state['X_test'].loc[np.random.choice(fraud_idx)].to_dict()
+                    if 'scaler' in st.session_state and 'scaled_cols' in st.session_state:
+                        sample_df = pd.DataFrame([sample])
+                        inv = st.session_state['scaler'].inverse_transform(sample_df[st.session_state['scaled_cols']])
+                        sample_df[st.session_state['scaled_cols']] = inv
+                        sample = sample_df.iloc[0].to_dict()
+                    for feat, val in sample.items():
+                        st.session_state[f'input_{feat}'] = float(val)
                     st.session_state['sample_input'] = sample
 
             sample_input = st.session_state.get('sample_input', {})

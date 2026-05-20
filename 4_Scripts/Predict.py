@@ -31,4 +31,4 @@ results['svm_fraud'] = results['svm_pred'].apply(lambda x: 1 if x == -1 else 0)
 
 # Save predictions to CSV
 results.to_csv("6_Output/predicted_results.csv", index=False)
-print("Predictions saved to output/predicted_results.csv")
+print("Predictions saved to 6_Output/predicted_results.csv")

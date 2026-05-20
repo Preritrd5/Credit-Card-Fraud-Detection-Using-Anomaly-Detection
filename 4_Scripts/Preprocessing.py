@@ -37,5 +37,5 @@ X_train.to_csv("6_Output/train_preprocessed.csv", index=False)
 X_test.to_csv("6_Output/test_preprocessed.csv", index=False)
 
 print("Preprocessing complete.")
-print("Saved train data to output/train_preprocessed.csv")
-print("Saved test data to output/test_preprocessed.csv")
+print("Saved train data to 6_Output/train_preprocessed.csv")
+print("Saved test data to 6_Output/test_preprocessed.csv")
